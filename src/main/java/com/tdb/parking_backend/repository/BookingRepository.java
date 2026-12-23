@@ -10,4 +10,7 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
     @Override
     @EntityGraph(attributePaths = "vehicles")
     Optional<Booking> findById(Long id);
+
+    @EntityGraph(attributePaths = "vehicles")
+    Optional<Booking> findByIdempotencyKey(String idempotencyKey);
 }

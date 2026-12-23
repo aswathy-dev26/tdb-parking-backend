@@ -18,9 +18,11 @@ public class BookingController {
     private final BookingService service;
 
     @PostMapping
-    public ResponseEntity<Response<BookingResponse>> create(@Valid @RequestBody CreateBookingRequest request) {
+    public ResponseEntity<Response<BookingResponse>> create(
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody CreateBookingRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(Response.success(service.create(request)));
+                .body(Response.success(service.create(request, idempotencyKey)));
     }
 
     @GetMapping("/{id}")

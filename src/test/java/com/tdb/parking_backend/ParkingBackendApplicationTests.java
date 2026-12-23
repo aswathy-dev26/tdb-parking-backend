@@ -47,6 +47,12 @@ class ParkingBackendApplicationTests {
         return mvc.perform(post(path).contentType(APPLICATION_JSON).content(body.toString()));
     }
 
+    private ResultActions sendWithKey(String path, ObjectNode body, String idempotencyKey) throws Exception {
+        return mvc.perform(post(path).contentType(APPLICATION_JSON)
+                .header("Idempotency-Key", idempotencyKey)
+                .content(body.toString()));
+    }
+
     private JsonNode created(String path, ObjectNode body) throws Exception {
         var result = send(path, body).andExpect(status().isCreated()).andReturn();
         var response = json.readTree(result.getResponse().getContentAsByteArray());
@@ -274,5 +280,140 @@ class ParkingBackendApplicationTests {
             executor.shutdownNow();
         }
         remaining(id, 0);
+    }
+
+    @Test
+    void resentBookingWithSameIdempotencyKeyReturnsSameBooking() throws Exception {
+        long id = created(WINDOWS, window().put("capacity", 3)).required("id").asLong();
+        var request = booking(id, 3);
+        String key = "gate-1-retry-test";
+
+        var firstResult = sendWithKey(BOOKINGS, request, key)
+                .andExpect(status().isCreated()).andReturn();
+        var firstPayload = json.readTree(firstResult.getResponse().getContentAsByteArray()).required("payload");
+        remaining(id, 0);
+
+        // Retry with the exact same request even though the window is now full.
+        var retryResult = sendWithKey(BOOKINGS, request, key)
+                .andExpect(status().isCreated()).andReturn();
+        var retryPayload = json.readTree(retryResult.getResponse().getContentAsByteArray()).required("payload");
+        assertThat(retryPayload).isEqualTo(firstPayload);
+        remaining(id, 0);
+
+        // Normalized-equivalent whitespace/case also returns the same booking.
+        var normalizedCopy = request.deepCopy().put("pilgrimName", "  Arun Kumar  ");
+        var normalizedVehicles = normalizedCopy.putArray("vehicleRegistrationNumbers");
+        request.get("vehicleRegistrationNumbers").forEach(v -> normalizedVehicles.add(" " + v.asText().toLowerCase() + " "));
+        var normalizedResult = sendWithKey(BOOKINGS, normalizedCopy, " " + key + " ")
+                .andExpect(status().isCreated()).andReturn();
+        var normalizedPayload = json.readTree(normalizedResult.getResponse().getContentAsByteArray()).required("payload");
+        assertThat(normalizedPayload).isEqualTo(firstPayload);
+        remaining(id, 0);
+    }
+
+    @Test
+    void reusingIdempotencyKeyForDifferentRequestIsRejected() throws Exception {
+        long window1 = created(WINDOWS, window()).required("id").asLong();
+        long window2 = created(WINDOWS, window().put("groundCode", "SOUTH")).required("id").asLong();
+        String key = "gate-1-reuse-test";
+
+        sendWithKey(BOOKINGS, booking(window1, 1), key).andExpect(status().isCreated());
+
+        var conflicts = List.of(
+                booking(window2, 1),
+                booking(window1, 1).put("pilgrimName", "Different Pilgrim"),
+                booking(window1, 1).put("phoneNumber", "9999999999"),
+                booking(window1, 2)
+        );
+        for (var conflict : conflicts) {
+            var rejected = sendWithKey(BOOKINGS, conflict, key);
+            error(rejected, 409);
+            rejected.andExpect(jsonPath("$.error").value("IDEMPOTENCY_KEY_REUSED"));
+        }
+        remaining(window1, 9);
+        remaining(window2, 10);
+    }
+
+    @Test
+    void invalidIdempotencyKeyDoesNotConsumeSpaces() throws Exception {
+        long id = created(WINDOWS, window()).required("id").asLong();
+        for (String badKey : List.of("", "   ", "has space", "x".repeat(101))) {
+            var rejected = sendWithKey(BOOKINGS, booking(id, 1), badKey);
+            error(rejected, 400);
+            rejected.andExpect(jsonPath("$.error").value("INVALID_IDEMPOTENCY_KEY"));
+        }
+        remaining(id, 10);
+    }
+
+    @Test
+    void identicalRequestsWithoutIdempotencyKeyCreateSeparateBookings() throws Exception {
+        long id = created(WINDOWS, window().put("capacity", 2)).required("id").asLong();
+        var request = booking(id, 1);
+        long firstId = created(BOOKINGS, request).required("id").asLong();
+        long secondId = created(BOOKINGS, request).required("id").asLong();
+        assertThat(secondId).isNotEqualTo(firstId);
+        remaining(id, 0);
+    }
+
+    @Test
+    void simultaneousRetriesWithSameIdempotencyKeyCreateSingleBooking() throws Exception {
+        long id = created(WINDOWS, window().put("capacity", 1)).required("id").asLong();
+        var request = booking(id, 1);
+        String key = "gate-1-concurrent-retry";
+        int threads = 10;
+        var start = new CyclicBarrier(threads);
+        Callable<JsonNode> reserve = () -> {
+            start.await(10, TimeUnit.SECONDS);
+            var response = sendWithKey(BOOKINGS, request, key)
+                    .andExpect(status().isCreated()).andReturn().getResponse();
+            return json.readTree(response.getContentAsByteArray()).required("payload");
+        };
+        var executor = Executors.newFixedThreadPool(threads);
+        try {
+            var futures = new java.util.ArrayList<java.util.concurrent.Future<JsonNode>>(threads);
+            for (int i = 0; i < threads; i++) {
+                futures.add(executor.submit(reserve));
+            }
+            JsonNode expected = futures.get(0).get(15, TimeUnit.SECONDS);
+            for (var future : futures) {
+                assertThat(future.get(15, TimeUnit.SECONDS)).isEqualTo(expected);
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+        remaining(id, 0);
+    }
+
+    @Test
+    void simultaneousSameIdempotencyKeyOnDifferentWindowsAllowsOnlyOne() throws Exception {
+        long window1 = created(WINDOWS, window().put("capacity", 2)).required("id").asLong();
+        long window2 = created(WINDOWS, window().put("capacity", 2)).required("id").asLong();
+        String key = "gate-1-cross-window-race";
+        var start = new CyclicBarrier(2);
+        Callable<Integer> book1 = () -> {
+            start.await(10, TimeUnit.SECONDS);
+            return sendWithKey(BOOKINGS, booking(window1, 1), key).andReturn().getResponse().getStatus();
+        };
+        Callable<Integer> book2 = () -> {
+            start.await(10, TimeUnit.SECONDS);
+            return sendWithKey(BOOKINGS, booking(window2, 1), key).andReturn().getResponse().getStatus();
+        };
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var r1 = executor.submit(book1);
+            var r2 = executor.submit(book2);
+            int s1 = r1.get(15, TimeUnit.SECONDS);
+            int s2 = r2.get(15, TimeUnit.SECONDS);
+            assertThat(List.of(s1, s2)).containsExactlyInAnyOrder(201, 409);
+            if (s1 == 201) {
+                remaining(window1, 1);
+                remaining(window2, 2);
+            } else {
+                remaining(window1, 2);
+                remaining(window2, 1);
+            }
+        } finally {
+            executor.shutdownNow();
+        }
     }
 }

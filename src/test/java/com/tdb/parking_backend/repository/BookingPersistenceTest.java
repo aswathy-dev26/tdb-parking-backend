@@ -110,4 +110,49 @@ class BookingPersistenceTest {
                 """;
         assertThatThrownBy(() -> jdbc.update(sql, id)).isInstanceOf(DataIntegrityViolationException.class);
     }
+
+    @Test
+    @Transactional
+    void schemaRejectsDuplicateIdempotencyKey() {
+        long id = createWindow();
+        String key = "idem-" + UUID.randomUUID();
+        String hash = "a".repeat(64);
+        String sql = """
+                INSERT INTO bookings (parking_window_id, pilgrim_name, phone_number, number_of_spaces,
+                                      idempotency_key, request_hash)
+                VALUES (?, 'Arun', '0123456789', 1, ?, ?)
+                """;
+        jdbc.update(sql, id, key, hash);
+        assertThatThrownBy(() -> jdbc.update(sql, id, key, hash))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional
+    void schemaAllowsMultipleBookingsWithoutIdempotencyKey() {
+        long id = createWindow();
+        String sql = """
+                INSERT INTO bookings (parking_window_id, pilgrim_name, phone_number, number_of_spaces)
+                VALUES (?, 'Arun', '0123456789', 1)
+                """;
+        jdbc.update(sql, id);
+        jdbc.update(sql, id);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM bookings WHERE parking_window_id = ?", Long.class, id))
+                .isEqualTo(2);
+    }
+
+    @Test
+    @Transactional
+    void schemaRejectsPartialIdempotencyColumns() {
+        long id = createWindow();
+        String sql = """
+                INSERT INTO bookings (parking_window_id, pilgrim_name, phone_number, number_of_spaces,
+                                      idempotency_key, request_hash)
+                VALUES (?, 'Arun', '0123456789', 1, ?, ?)
+                """;
+        assertThatThrownBy(() -> jdbc.update(sql, id, "key-without-hash", null))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update(sql, id, null, "b".repeat(64)))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
 }
