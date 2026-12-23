@@ -33,6 +33,12 @@ public class Booking {
     @Column(nullable = false)
     private int numberOfSpaces;
 
+    @Column(name = "idempotency_key", length = 100, unique = true)
+    private String idempotencyKey;
+
+    @Column(name = "request_hash", length = 64)
+    private String requestHash;
+
     @Generated
     private LocalDateTime createdAt;
 
@@ -41,10 +47,17 @@ public class Booking {
     private List<BookingVehicle> vehicles = new ArrayList<>();
 
     public Booking(ParkingWindow window, String pilgrimName, String phoneNumber, Set<String> numbers) {
+        this(window, pilgrimName, phoneNumber, numbers, null, null);
+    }
+
+    public Booking(ParkingWindow window, String pilgrimName, String phoneNumber, Set<String> numbers,
+                   String idempotencyKey, String requestHash) {
         this.parkingWindow = window;
         this.pilgrimName = pilgrimName;
         this.phoneNumber = phoneNumber;
         this.numberOfSpaces = numbers.size();
+        this.idempotencyKey = idempotencyKey;
+        this.requestHash = requestHash;
         numbers.forEach(number -> vehicles.add(new BookingVehicle(this, number)));
     }
 }

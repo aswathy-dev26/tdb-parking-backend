@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -14,9 +16,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+import java.util.Locale;
+
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+    private static final String IDEMPOTENCY_CONSTRAINT = "uq_bookings_idempotency_key";
     @Getter
     @AllArgsConstructor
     static final class ApiError {
@@ -56,6 +61,22 @@ public class GlobalExceptionHandler {
         var code = ErrorCode.forRequestStatus(status);
         return ResponseEntity.status(status).headers(ex.getHeaders())
                 .contentType(MediaType.APPLICATION_JSON).body(new ApiError(status, code, code.getMessage()));
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ResponseEntity<ApiError> integrityViolation(DataIntegrityViolationException ex) {
+        Throwable cause = ex;
+        while (cause != null) {
+            if (cause instanceof ConstraintViolationException violation) {
+                String constraint = violation.getConstraintName();
+                if (constraint != null && constraint.toLowerCase(Locale.ROOT).contains(IDEMPOTENCY_CONSTRAINT)) {
+                    return response(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+                }
+            }
+            cause = cause.getCause();
+        }
+        log.error("Database integrity violation", ex);
+        return response(ErrorCode.INTERNAL_ERROR);
     }
 
     @ExceptionHandler(Exception.class)

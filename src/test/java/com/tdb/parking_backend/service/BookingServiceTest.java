@@ -111,4 +111,87 @@ class BookingServiceTest {
                 .isInstanceOfSatisfying(ApiException.class,
                         ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.BOOKING_NOT_FOUND));
     }
+
+    @Test
+    void sameIdempotencyKeyReturnsExistingBookingWithoutLockOrSave() {
+        when(parkingWindowRepository.findForBooking(42L)).thenReturn(Optional.of(window));
+        when(bookingRepository.save(any(Booking.class))).thenAnswer(returnsFirstArg());
+        var firstRequest = request(" kl01 ");
+        bookingService.create(firstRequest, "gate-1-seq-1");
+        var savedCaptor = ArgumentCaptor.forClass(Booking.class);
+        verify(bookingRepository).save(savedCaptor.capture());
+        var stored = savedCaptor.getValue();
+
+        reset(parkingWindowRepository, bookingRepository);
+        when(bookingRepository.findByIdempotencyKey("gate-1-seq-1")).thenReturn(Optional.of(stored));
+
+        var retried = bookingService.create(request("KL01"), " gate-1-seq-1 ");
+
+        assertThat(retried.getVehicleRegistrationNumbers()).containsExactly("KL01");
+        assertThat(retried.getNumberOfSpaces()).isOne();
+        assertThat(window.getRemainingSpaces()).isEqualTo(2);
+        verifyNoInteractions(parkingWindowRepository);
+        verify(bookingRepository, never()).save(any());
+    }
+
+    @Test
+    void sameIdempotencyKeyFoundAfterLockReturnsExistingWithoutReservingAgain() {
+        when(parkingWindowRepository.findForBooking(42L)).thenReturn(Optional.of(window));
+        when(bookingRepository.save(any(Booking.class))).thenAnswer(returnsFirstArg());
+        bookingService.create(request("KL01"), "gate-1-race");
+        var savedCaptor = ArgumentCaptor.forClass(Booking.class);
+        verify(bookingRepository).save(savedCaptor.capture());
+        var stored = savedCaptor.getValue();
+
+        reset(parkingWindowRepository, bookingRepository);
+        when(bookingRepository.findByIdempotencyKey("gate-1-race"))
+                .thenReturn(Optional.empty(), Optional.of(stored));
+        when(parkingWindowRepository.findForBooking(42L)).thenReturn(Optional.of(window));
+
+        var retried = bookingService.create(request("KL01"), "gate-1-race");
+
+        assertThat(retried.getVehicleRegistrationNumbers()).containsExactly("KL01");
+        assertThat(window.getRemainingSpaces()).isEqualTo(2);
+        verify(bookingRepository, never()).save(any());
+    }
+
+    @Test
+    void reusedIdempotencyKeyWithDifferentPayloadIsRejected() {
+        when(parkingWindowRepository.findForBooking(42L)).thenReturn(Optional.of(window));
+        when(bookingRepository.save(any(Booking.class))).thenAnswer(returnsFirstArg());
+        bookingService.create(request("KL01"), "gate-1-seq-2");
+        var savedCaptor = ArgumentCaptor.forClass(Booking.class);
+        verify(bookingRepository).save(savedCaptor.capture());
+        var stored = savedCaptor.getValue();
+
+        reset(parkingWindowRepository, bookingRepository);
+        when(bookingRepository.findByIdempotencyKey("gate-1-seq-2")).thenReturn(Optional.of(stored));
+
+        var different = request("KL02");
+        assertThatThrownBy(() -> bookingService.create(different, "gate-1-seq-2"))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED));
+        verifyNoInteractions(parkingWindowRepository);
+        verify(bookingRepository, never()).save(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   ", "key with spaces", "key\twith\ttab", "key\u0007bell"})
+    void invalidIdempotencyKeyRejectedBeforeDbAccess(String key) {
+        var input = request("KL01");
+        assertThatThrownBy(() -> bookingService.create(input, key))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.INVALID_IDEMPOTENCY_KEY));
+        verifyNoInteractions(parkingWindowRepository, bookingRepository);
+    }
+
+    @Test
+    void overlongIdempotencyKeyRejectedBeforeDbAccess() {
+        var input = request("KL01");
+        String tooLong = "k".repeat(101);
+        assertThatThrownBy(() -> bookingService.create(input, tooLong))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.INVALID_IDEMPOTENCY_KEY));
+        verifyNoInteractions(parkingWindowRepository, bookingRepository);
+    }
 }

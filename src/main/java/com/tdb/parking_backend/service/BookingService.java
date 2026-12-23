@@ -11,32 +11,108 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 @Service
 @RequiredArgsConstructor
 public class BookingService {
+    private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 100;
+    private static final Pattern IDEMPOTENCY_KEY_PATTERN = Pattern.compile("[\\x21-\\x7E]+");
+
     private final ParkingWindowRepository parkingWindowRepository;
     private final BookingRepository bookingRepository;
 
     @Transactional
     public BookingResponse create(CreateBookingRequest request) {
+        return create(request, null);
+    }
+
+    @Transactional
+    public BookingResponse create(CreateBookingRequest request, String idempotencyKey) {
+        String normalizedKey = normalizeIdempotencyKey(idempotencyKey);
         var numbers = new LinkedHashSet<String>();
         for (String number : request.getVehicleRegistrationNumbers()) {
             if (!numbers.add(number.strip().toUpperCase(Locale.ROOT))) {
                 throw new ApiException(ErrorCode.DUPLICATE_VEHICLE);
             }
         }
+        String pilgrimName = request.getPilgrimName().strip();
+        String requestHash = normalizedKey == null ? null
+                : hashRequest(request.getParkingWindowId(), pilgrimName, request.getPhoneNumber(), numbers);
+
+        // Fast path: return an already-committed booking without taking a window row lock.
+        if (normalizedKey != null) {
+            var existing = findExisting(normalizedKey, requestHash);
+            if (existing != null) {
+                return existing;
+            }
+        }
 
         // Hold the window lock until both the capacity change and vehicle inserts commit.
         var window = parkingWindowRepository.findForBooking(request.getParkingWindowId())
                 .orElseThrow(() -> new ApiException(ErrorCode.WINDOW_NOT_FOUND));
+
+        // Re-check under the window lock in case an identical retry committed while waiting.
+        if (normalizedKey != null) {
+            var existing = findExisting(normalizedKey, requestHash);
+            if (existing != null) {
+                return existing;
+            }
+        }
+
         if (!window.reserve(numbers.size())) {
             throw new ApiException(ErrorCode.INSUFFICIENT_SPACES, window.getRemainingSpaces());
         }
-        var booking = new Booking(window, request.getPilgrimName().strip(), request.getPhoneNumber(), numbers);
+        var booking = new Booking(window, pilgrimName, request.getPhoneNumber(), numbers, normalizedKey, requestHash);
         return BookingResponse.from(bookingRepository.save(booking));
+    }
+
+    private BookingResponse findExisting(String idempotencyKey, String requestHash) {
+        var existing = bookingRepository.findByIdempotencyKey(idempotencyKey);
+        if (existing.isEmpty()) {
+            return null;
+        }
+        var booking = existing.get();
+        if (!requestHash.equals(booking.getRequestHash())) {
+            throw new ApiException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+        }
+        return BookingResponse.from(booking);
+    }
+
+    private static String normalizeIdempotencyKey(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String key = raw.strip();
+        if (key.isEmpty() || key.length() > MAX_IDEMPOTENCY_KEY_LENGTH || !IDEMPOTENCY_KEY_PATTERN.matcher(key).matches()) {
+            throw new ApiException(ErrorCode.INVALID_IDEMPOTENCY_KEY);
+        }
+        return key;
+    }
+
+    private static String hashRequest(Long windowId, String pilgrimName, String phoneNumber, Set<String> vehicles) {
+        StringBuilder canonical = new StringBuilder();
+        canonical.append("window=").append(windowId).append('\n');
+        canonical.append("name=").append(pilgrimName.length()).append(':').append(pilgrimName).append('\n');
+        canonical.append("phone=").append(phoneNumber.length()).append(':').append(phoneNumber).append('\n');
+        canonical.append("vehicles=").append(vehicles.size()).append('\n');
+        for (String vehicle : vehicles) {
+            canonical.append(vehicle.length()).append(':').append(vehicle).append('\n');
+        }
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.toString().getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 unavailable", ex);
+        }
     }
 
     @Transactional(readOnly = true)

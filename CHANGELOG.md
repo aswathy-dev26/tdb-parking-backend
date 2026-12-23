@@ -3,6 +3,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-23
+
+### Added
+
+- P3 safe retries via optional `Idempotency-Key` header on `POST /api/bookings` returning the original booking on matching retries (including when the window is full).
+- Request SHA-256 fingerprinting (`request_hash`) and `409 IDEMPOTENCY_KEY_REUSED` / `400 INVALID_IDEMPOTENCY_KEY` error handling.
+- Liquibase migration `changelog-1.2.0.sql` adding `idempotency_key`, `request_hash`, uniqueness, and pair check constraints to `bookings`.
+- Unit, persistence, and integration tests covering sequential, normalized, mismatched, invalid, concurrent same-window, and concurrent cross-window retries.
+
 ## [1.1.0] - 2026-12-23
 
 ### Added
