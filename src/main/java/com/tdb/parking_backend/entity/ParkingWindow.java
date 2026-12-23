@@ -57,4 +57,16 @@ public class ParkingWindow {
         remainingSpaces -= spaces;
         return true;
     }
+
+    public boolean release(int spaces) {
+        if (spaces <= 0 || spaces > capacity - remainingSpaces) {
+            return false;
+        }
+        remainingSpaces += spaces;
+        return true;
+    }
+
+    public boolean hasStarted(LocalDateTime now) {
+        return !now.isBefore(LocalDateTime.of(date, startTime));
+    }
 }

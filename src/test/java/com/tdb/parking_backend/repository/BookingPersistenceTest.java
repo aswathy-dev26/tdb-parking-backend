@@ -155,4 +155,30 @@ class BookingPersistenceTest {
         assertThatThrownBy(() -> jdbc.update(sql, id, null, "b".repeat(64)))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
+
+    @Test
+    @Transactional
+    void schemaRejectsInvalidBookingStatus() {
+        long id = createWindow();
+        String sql = """
+                INSERT INTO bookings (parking_window_id, pilgrim_name, phone_number, number_of_spaces, status)
+                VALUES (?, 'Arun', '0123456789', 1, 'PENDING')
+                """;
+        assertThatThrownBy(() -> jdbc.update(sql, id)).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional
+    void schemaRejectsInconsistentCancellationColumns() {
+        long id = createWindow();
+        String sql = """
+                INSERT INTO bookings (parking_window_id, pilgrim_name, phone_number, number_of_spaces,
+                                      status, cancelled_at)
+                VALUES (?, 'Arun', '0123456789', 1, ?, ?)
+                """;
+        assertThatThrownBy(() -> jdbc.update(sql, id, "CONFIRMED", java.time.LocalDateTime.now()))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update(sql, id, "CANCELLED", null))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
 }

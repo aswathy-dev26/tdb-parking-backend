@@ -23,6 +23,9 @@ public enum ErrorCode {
     INSUFFICIENT_SPACES(HttpStatus.CONFLICT, "Only %d parking spaces are available."),
     IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT,
             "Idempotency-Key has already been used with a different booking request."),
+    BOOKING_ALREADY_CANCELLED(HttpStatus.CONFLICT, "Booking is already cancelled."),
+    WINDOW_ALREADY_STARTED(HttpStatus.CONFLICT,
+            "Booking cannot be cancelled after the parking window has started."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Use Content-Type: application/json."),
     REQUEST_ERROR(HttpStatus.BAD_REQUEST, "Invalid request."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred.");

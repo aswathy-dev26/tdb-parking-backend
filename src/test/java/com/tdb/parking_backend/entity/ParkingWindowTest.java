@@ -5,6 +5,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,5 +41,29 @@ class ParkingWindowTest {
         assertThat(window.reserve(7)).isTrue();
         assertThat(window.reserve(1)).isFalse();
         assertThat(window.getRemainingSpaces()).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 3, 7})
+    void releasesSpacesUpToCapacity(int spaces) {
+        assertThat(window.reserve(7)).isTrue();
+        assertThat(window.release(spaces)).isTrue();
+        assertThat(window.getRemainingSpaces()).isEqualTo(3 + spaces);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {Integer.MIN_VALUE, -1, 0, 4, Integer.MAX_VALUE})
+    void invalidReleasePreservesPreviousBalance(int spaces) {
+        assertThat(window.reserve(3)).isTrue();
+        assertThat(window.release(spaces)).isFalse();
+        assertThat(window.getRemainingSpaces()).isEqualTo(7);
+    }
+
+    @Test
+    void hasStartedAtOrAfterWindowStartOnly() {
+        LocalDateTime start = LocalDateTime.of(2030, 12, 25, 12, 0, 0);
+        assertThat(window.hasStarted(start.minusSeconds(1))).isFalse();
+        assertThat(window.hasStarted(start)).isTrue();
+        assertThat(window.hasStarted(start.plusSeconds(1))).isTrue();
     }
 }

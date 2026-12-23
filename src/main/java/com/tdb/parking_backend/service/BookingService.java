@@ -3,6 +3,7 @@ package com.tdb.parking_backend.service;
 import com.tdb.parking_backend.dto.BookingResponse;
 import com.tdb.parking_backend.dto.CreateBookingRequest;
 import com.tdb.parking_backend.entity.Booking;
+import com.tdb.parking_backend.entity.BookingStatus;
 import com.tdb.parking_backend.exception.ApiException;
 import com.tdb.parking_backend.exception.ErrorCode;
 import com.tdb.parking_backend.repository.BookingRepository;
@@ -14,6 +15,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.Locale;
@@ -28,6 +32,7 @@ public class BookingService {
 
     private final ParkingWindowRepository parkingWindowRepository;
     private final BookingRepository bookingRepository;
+    private final Clock clock;
 
     @Transactional
     public BookingResponse create(CreateBookingRequest request) {
@@ -119,5 +124,29 @@ public class BookingService {
     public BookingResponse get(long id) {
         return bookingRepository.findById(id).map(BookingResponse::from)
                 .orElseThrow(() -> new ApiException(ErrorCode.BOOKING_NOT_FOUND));
+    }
+
+    @Transactional
+    public BookingResponse cancel(long id) {
+        // Read windowId without locking bookings first so lock order matches create(): window -> booking.
+        Long windowId = bookingRepository.findWindowIdById(id)
+                .orElseThrow(() -> new ApiException(ErrorCode.BOOKING_NOT_FOUND));
+        var window = parkingWindowRepository.findForBooking(windowId)
+                .orElseThrow(() -> new ApiException(ErrorCode.WINDOW_NOT_FOUND));
+        var booking = bookingRepository.findForCancellation(id)
+                .orElseThrow(() -> new ApiException(ErrorCode.BOOKING_NOT_FOUND));
+
+        if (booking.getStatus() == BookingStatus.CANCELLED) {
+            throw new ApiException(ErrorCode.BOOKING_ALREADY_CANCELLED);
+        }
+        LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
+        if (window.hasStarted(now)) {
+            throw new ApiException(ErrorCode.WINDOW_ALREADY_STARTED);
+        }
+        booking.cancel(now);
+        if (!window.release(booking.getNumberOfSpaces())) {
+            throw new IllegalStateException("Cannot release spaces beyond window capacity.");
+        }
+        return BookingResponse.from(booking);
     }
 }

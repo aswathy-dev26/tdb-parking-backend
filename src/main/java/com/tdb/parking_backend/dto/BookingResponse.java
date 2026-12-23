@@ -1,6 +1,7 @@
 package com.tdb.parking_backend.dto;
 
 import com.tdb.parking_backend.entity.Booking;
+import com.tdb.parking_backend.entity.BookingStatus;
 import com.tdb.parking_backend.entity.BookingVehicle;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -17,12 +18,14 @@ public final class BookingResponse {
     private final String phoneNumber;
     private final List<String> vehicleRegistrationNumbers;
     private final int numberOfSpaces;
+    private final BookingStatus status;
+    private final LocalDateTime cancelledAt;
     private final LocalDateTime createdAt;
 
     public static BookingResponse from(Booking booking) {
         return new BookingResponse(booking.getId(), booking.getParkingWindow().getId(),
                 booking.getPilgrimName(), booking.getPhoneNumber(),
                 booking.getVehicles().stream().map(BookingVehicle::getVehicleNumber).toList(),
-                booking.getNumberOfSpaces(), booking.getCreatedAt());
+                booking.getNumberOfSpaces(), booking.getStatus(), booking.getCancelledAt(), booking.getCreatedAt());
     }
 }

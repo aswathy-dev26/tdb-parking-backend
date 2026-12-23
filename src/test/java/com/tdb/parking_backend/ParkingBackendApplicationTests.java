@@ -416,4 +416,117 @@ class ParkingBackendApplicationTests {
             executor.shutdownNow();
         }
     }
+
+    @Test
+    void cancellingThreeSpaceBookingInFullWindowRestoresThreeSpaces() throws Exception {
+        long windowId = created(WINDOWS, window().put("capacity", 3)).required("id").asLong();
+        var booked = created(BOOKINGS, booking(windowId, 3));
+        long bookingId = booked.required("id").asLong();
+        assertThat(booked.required("status").asText()).isEqualTo("CONFIRMED");
+        assertThat(booked.get("cancelledAt").isNull()).isTrue();
+        remaining(windowId, 0);
+
+        var cancelledResponse = mvc.perform(post(BOOKINGS + "/" + bookingId + "/cancel"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("SUCCESS"))
+                .andExpect(jsonPath("$.payload.id").value((int) bookingId))
+                .andExpect(jsonPath("$.payload.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.payload.cancelledAt").isNotEmpty())
+                .andReturn().getResponse();
+        var cancelledPayload = json.readTree(cancelledResponse.getContentAsByteArray()).required("payload");
+        remaining(windowId, 3);
+
+        // GET reflects the cancelled status and timestamp.
+        var fetched = mvc.perform(get(BOOKINGS + "/" + bookingId))
+                .andExpect(status().isOk())
+                .andReturn().getResponse();
+        assertThat(json.readTree(fetched.getContentAsByteArray()).required("payload")).isEqualTo(cancelledPayload);
+
+        // Cancelling again is rejected with 409 and does not double-release spaces.
+        var secondCancel = mvc.perform(post(BOOKINGS + "/" + bookingId + "/cancel"));
+        error(secondCancel, 409);
+        secondCancel.andExpect(jsonPath("$.error").value("BOOKING_ALREADY_CANCELLED"));
+        remaining(windowId, 3);
+    }
+
+    @Test
+    void cancellingBookingForStartedWindowIsRejected() throws Exception {
+        long windowId = created(WINDOWS, window().put("date", "2020-01-01").put("capacity", 3))
+                .required("id").asLong();
+        long bookingId = created(BOOKINGS, booking(windowId, 3)).required("id").asLong();
+        remaining(windowId, 0);
+
+        var rejected = mvc.perform(post(BOOKINGS + "/" + bookingId + "/cancel"));
+        error(rejected, 409);
+        rejected.andExpect(jsonPath("$.error").value("WINDOW_ALREADY_STARTED"));
+        remaining(windowId, 0);
+        mvc.perform(get(BOOKINGS + "/" + bookingId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payload.status").value("CONFIRMED"));
+    }
+
+    @Test
+    void cancellingMissingOrInvalidBookingId() throws Exception {
+        var missing = mvc.perform(post(BOOKINGS + "/" + Long.MAX_VALUE + "/cancel"));
+        error(missing, 404);
+        missing.andExpect(jsonPath("$.error").value("BOOKING_NOT_FOUND"));
+        mvc.perform(post(BOOKINGS + "/0/cancel"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("INVALID_ID"));
+    }
+
+    @Test
+    void simultaneousCancellationsReleaseSpacesOnlyOnce() throws Exception {
+        long windowId = created(WINDOWS, window().put("capacity", 3)).required("id").asLong();
+        long bookingId = created(BOOKINGS, booking(windowId, 3)).required("id").asLong();
+        remaining(windowId, 0);
+
+        int threads = 10;
+        var start = new CyclicBarrier(threads);
+        Callable<Integer> cancel = () -> {
+            start.await(10, TimeUnit.SECONDS);
+            return mvc.perform(post(BOOKINGS + "/" + bookingId + "/cancel"))
+                    .andReturn().getResponse().getStatus();
+        };
+        var executor = Executors.newFixedThreadPool(threads);
+        try {
+            var futures = new java.util.ArrayList<java.util.concurrent.Future<Integer>>(threads);
+            for (int i = 0; i < threads; i++) {
+                futures.add(executor.submit(cancel));
+            }
+            var statuses = new java.util.ArrayList<Integer>(threads);
+            for (var future : futures) {
+                statuses.add(future.get(15, TimeUnit.SECONDS));
+            }
+            assertThat(statuses.stream().filter(s -> s == 200).count()).isOne();
+            assertThat(statuses.stream().filter(s -> s == 409).count()).isEqualTo(threads - 1);
+        } finally {
+            executor.shutdownNow();
+        }
+        remaining(windowId, 3);
+    }
+
+    @Test
+    void retryingIdempotentCreateAfterCancellationReturnsCancelledBooking() throws Exception {
+        long windowId = created(WINDOWS, window().put("capacity", 2)).required("id").asLong();
+        var request = booking(windowId, 2);
+        String key = "gate-1-cancel-then-retry";
+
+        var originalPayload = json.readTree(
+                sendWithKey(BOOKINGS, request, key).andExpect(status().isCreated())
+                        .andReturn().getResponse().getContentAsByteArray()).required("payload");
+        long bookingId = originalPayload.required("id").asLong();
+
+        mvc.perform(post(BOOKINGS + "/" + bookingId + "/cancel"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payload.status").value("CANCELLED"));
+        remaining(windowId, 2);
+
+        // A delayed retry returns the existing cancelled booking and does not consume spaces.
+        sendWithKey(BOOKINGS, request, key)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.payload.id").value((int) bookingId))
+                .andExpect(jsonPath("$.payload.status").value("CANCELLED"));
+        remaining(windowId, 2);
+    }
 }

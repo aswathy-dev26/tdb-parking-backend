@@ -1,8 +1,11 @@
 package com.tdb.parking_backend.repository;
 
 import com.tdb.parking_backend.entity.Booking;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
 
 import java.util.Optional;
 
@@ -13,4 +16,12 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
 
     @EntityGraph(attributePaths = "vehicles")
     Optional<Booking> findByIdempotencyKey(String idempotencyKey);
+
+    @Query("select b.parkingWindow.id from Booking b where b.id = :id")
+    Optional<Long> findWindowIdById(Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @EntityGraph(attributePaths = "vehicles")
+    @Query("select b from Booking b where b.id = :id")
+    Optional<Booking> findForCancellation(Long id);
 }
