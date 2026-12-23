@@ -20,6 +20,22 @@ public class Booking {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(nullable = false, updatable = false, length = 60)
+    private String receiptNumber;
+    @Column(nullable = false, updatable = false)
+    private Integer receiptYear;
+    @Column(nullable = false, updatable = false)
+    private Long receiptSequence;
+
+    public void assignReceipt(int year, long sequence) {
+        if (receiptNumber != null) throw new IllegalStateException("Receipt already assigned");
+        receiptYear = year;
+        receiptSequence = sequence;
+        receiptNumber = String.format(java.util.Locale.ROOT, "%s/%d-%02d/%06d",
+                parkingWindow.getGroundCode(), year, (year + 1) % 100, sequence);
+    }
+
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "parking_window_id", nullable = false)
     private ParkingWindow parkingWindow;

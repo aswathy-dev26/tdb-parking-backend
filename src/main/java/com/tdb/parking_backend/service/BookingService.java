@@ -33,6 +33,7 @@ public class BookingService {
     private final ParkingWindowRepository parkingWindowRepository;
     private final BookingRepository bookingRepository;
     private final Clock clock;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @Transactional
     public BookingResponse create(CreateBookingRequest request) {
@@ -76,6 +77,16 @@ public class BookingService {
             throw new ApiException(ErrorCode.INSUFFICIENT_SPACES, window.getRemainingSpaces());
         }
         var booking = new Booking(window, pilgrimName, request.getPhoneNumber(), numbers, normalizedKey, requestHash);
+        // This update holds a database row lock until the booking and its vehicles commit.
+        jdbc.update("UPDATE receipt_allocation_lock SET revision = revision WHERE id = 1");
+        var today = java.time.LocalDate.now(clock.withZone(java.time.ZoneId.of("Asia/Kolkata")));
+        int year = today.getYear() - (today.getMonthValue() < 4 ? 1 : 0);
+        Long sequence = jdbc.queryForObject("""
+                SELECT COALESCE(MAX(b.receipt_sequence), 0) + 1 FROM bookings b
+                JOIN parking_windows w ON w.id = b.parking_window_id
+                WHERE w.ground_code = ? AND b.receipt_year = ?
+                """, Long.class, window.getGroundCode(), year);
+        booking.assignReceipt(year, sequence);
         return BookingResponse.from(bookingRepository.save(booking));
     }
 

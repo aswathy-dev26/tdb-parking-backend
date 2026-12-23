@@ -39,13 +39,25 @@ class BookingServiceTest {
 
     @Mock private ParkingWindowRepository parkingWindowRepository;
     @Mock private BookingRepository bookingRepository;
+    @Mock private org.springframework.jdbc.core.JdbcTemplate jdbc;
     private BookingService bookingService;
 
     private final ParkingWindow window = new ParkingWindow("NLK", LocalDate.of(2030, 12, 25), LocalTime.NOON, 3);
 
     @BeforeEach
     void setUp() {
-        bookingService = new BookingService(parkingWindowRepository, bookingRepository, fixedClock(BEFORE_START));
+        bookingService = new BookingService(parkingWindowRepository, bookingRepository, fixedClock(BEFORE_START), jdbc);
+        lenient().when(jdbc.queryForObject(anyString(), eq(Long.class), anyString(), anyInt())).thenReturn(1L);
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"2027-03-31T18:29:59Z,2026-27", "2027-03-31T18:30:00Z,2027-28"})
+    void receiptsFollowIndianFinancialYear(String instant, String year) {
+        var service = new BookingService(parkingWindowRepository, bookingRepository,
+                Clock.fixed(java.time.Instant.parse(instant), ZoneOffset.UTC), jdbc);
+        when(parkingWindowRepository.findForBooking(42L)).thenReturn(Optional.of(window));
+        when(bookingRepository.save(any(Booking.class))).thenAnswer(returnsFirstArg());
+        assertThat(service.create(request("KL01")).getReceiptNumber()).isEqualTo("NLK/" + year + "/000001");
     }
 
     private static Clock fixedClock(LocalDateTime time) {
@@ -254,7 +266,7 @@ class BookingServiceTest {
     @ValueSource(longs = {0, 1, 60})
     void cancelAtOrAfterWindowStartIsRejected(long secondsAfterStart) {
         var startedService = new BookingService(parkingWindowRepository, bookingRepository,
-                fixedClock(AT_START.plusSeconds(secondsAfterStart)));
+                fixedClock(AT_START.plusSeconds(secondsAfterStart)), jdbc);
         window.reserve(2);
         var booking = new Booking(window, "Arun", "0123456789", Set.of("KL01", "KL02"));
         when(bookingRepository.findWindowIdById(99L)).thenReturn(Optional.of(42L));
@@ -272,7 +284,7 @@ class BookingServiceTest {
     @Test
     void cancelAlreadyCancelledBookingAfterWindowStartReportsAlreadyCancelled() {
         var startedService = new BookingService(parkingWindowRepository, bookingRepository,
-                fixedClock(AT_START.plusMinutes(5)));
+                fixedClock(AT_START.plusMinutes(5)), jdbc);
         var booking = new Booking(window, "Arun", "0123456789", Set.of("KL01"));
         booking.cancel(BEFORE_START);
         when(bookingRepository.findWindowIdById(99L)).thenReturn(Optional.of(42L));

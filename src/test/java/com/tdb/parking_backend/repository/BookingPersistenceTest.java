@@ -118,9 +118,9 @@ class BookingPersistenceTest {
         String key = "idem-" + UUID.randomUUID();
         String hash = "a".repeat(64);
         String sql = """
-                INSERT INTO bookings (parking_window_id, pilgrim_name, phone_number, number_of_spaces,
+                INSERT INTO bookings (parking_window_id, pilgrim_name, phone_number, number_of_spaces, receipt_number, receipt_year, receipt_sequence,
                                       idempotency_key, request_hash)
-                VALUES (?, 'Arun', '0123456789', 1, ?, ?)
+                VALUES (?, 'Arun', '0123456789', 1, CAST(RANDOM_UUID() AS VARCHAR), 2026, 1, ?, ?)
                 """;
         jdbc.update(sql, id, key, hash);
         assertThatThrownBy(() -> jdbc.update(sql, id, key, hash))
@@ -132,8 +132,8 @@ class BookingPersistenceTest {
     void schemaAllowsMultipleBookingsWithoutIdempotencyKey() {
         long id = createWindow();
         String sql = """
-                INSERT INTO bookings (parking_window_id, pilgrim_name, phone_number, number_of_spaces)
-                VALUES (?, 'Arun', '0123456789', 1)
+                INSERT INTO bookings (parking_window_id, pilgrim_name, phone_number, number_of_spaces, receipt_number, receipt_year, receipt_sequence)
+                VALUES (?, 'Arun', '0123456789', 1, CAST(RANDOM_UUID() AS VARCHAR), 2026, 1)
                 """;
         jdbc.update(sql, id);
         jdbc.update(sql, id);

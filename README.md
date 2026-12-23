@@ -170,3 +170,18 @@ with a generic message and no stack trace.
   time (`date` + `startTime`). Cancelling an already-cancelled booking is
   rejected with `409 BOOKING_ALREADY_CANCELLED` so duplicate cancellations are
   explicit to callers and spaces are never restored twice.
+
+### Receipt numbers (P5)
+
+Booking responses include `receiptNumber`, for example `NLK/2026-27/000312`.
+The financial year uses the booking creation date in `Asia/Kolkata`, April through
+March, independently for each ground. Cancelled bookings retain their receipt;
+idempotent retries return the original receipt. Failed transactions consume no number.
+Sequences have at least six digits and continue beyond 999999 without truncation.
+
+Allocation uses a database row lock held through booking commit, so it works across
+application instances. Currently this mutex serializes allocation across all grounds;
+sequences are independent, but this can limit throughput. Booking records must be
+retained for the audit trail. The migration backfills existing bookings in creation
+order (ID breaks ties), including cancellations, interpreting historical timestamps
+as local dates. Verify the historical database timezone before production migration.

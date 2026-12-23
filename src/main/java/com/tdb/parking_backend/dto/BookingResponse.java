@@ -13,6 +13,7 @@ import java.util.List;
 @AllArgsConstructor
 public final class BookingResponse {
     private final Long id;
+    private final String receiptNumber;
     private final Long parkingWindowId;
     private final String pilgrimName;
     private final String phoneNumber;
@@ -23,7 +24,7 @@ public final class BookingResponse {
     private final LocalDateTime createdAt;
 
     public static BookingResponse from(Booking booking) {
-        return new BookingResponse(booking.getId(), booking.getParkingWindow().getId(),
+        return new BookingResponse(booking.getId(), booking.getReceiptNumber(), booking.getParkingWindow().getId(),
                 booking.getPilgrimName(), booking.getPhoneNumber(),
                 booking.getVehicles().stream().map(BookingVehicle::getVehicleNumber).toList(),
                 booking.getNumberOfSpaces(), booking.getStatus(), booking.getCancelledAt(), booking.getCreatedAt());
