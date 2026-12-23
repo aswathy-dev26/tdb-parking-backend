@@ -2,6 +2,10 @@
 
 Spring Boot backend for pilgrim vehicle parking at the Travancore Devaswom Board.
 
+See [code conventions](CONTRIBUTING.md) for formatting and Spring Boot conventions.
+Run `./mvnw spotless:apply` to format Java sources; `./mvnw verify` checks formatting
+before running the tests.
+
 ## Run the tests
 
 Use JDK 17 and the included Maven wrapper. Run `./mvnw clean verify` from the
@@ -170,3 +174,25 @@ with a generic message and no stack trace.
   time (`date` + `startTime`). Cancelling an already-cancelled booking is
   rejected with `409 BOOKING_ALREADY_CANCELLED` so duplicate cancellations are
   explicit to callers and spaces are never restored twice.
+
+### Receipt numbers (P5)
+
+Booking responses include `receiptNumber`, for example `NLK/2026-27/000312`.
+The financial year uses the booking creation date in `Asia/Kolkata`, April through
+March, independently for each ground. Cancelled bookings retain their receipt;
+idempotent retries return the original receipt. Failed transactions consume no number.
+Sequences have at least six digits and continue beyond 999999 without truncation.
+
+Allocation lives in `ReceiptSequenceRepository`, using a counter row per ground and
+financial year held through booking commit. Database locking also protects concurrent
+first use across application instances. Different ground/year pairs allocate independently,
+without scanning booking history. Counter changes roll back with failed bookings.
+The repository uses Spring Data JPA: JPQL updates and reads the counter, while a native
+`INSERT ... ON CONFLICT DO NOTHING` safely creates a counter on first use.
+Booking records must be retained for the audit trail. The migration backfills existing bookings in creation
+order (ID breaks ties), including cancellations, interpreting historical timestamps
+as local dates. Verify the historical database timezone before production migration.
+
+Migration 1.5.0 seeds counters from existing issued numbers without renumbering receipts.
+Stop all old application instances before applying this migration and deploying the new
+version: the old global-lock allocator cannot run alongside the counter allocator.

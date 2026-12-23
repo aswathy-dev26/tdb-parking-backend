@@ -14,9 +14,6 @@ public final class Response<T> {
     private final String message;
 
     public static <T> Response<T> success(T payload) {
-        return Response.<T>builder()
-                .payload(payload)
-                .message(SUCCESS)
-                .build();
+        return Response.<T>builder().payload(payload).message(SUCCESS).build();
     }
 }

@@ -15,13 +15,19 @@ public class ParkingWindowService {
     private final ParkingWindowRepository parkingWindowRepository;
 
     public ParkingWindowResponse create(CreateWindowRequest request) {
-        var window = new ParkingWindow(request.getGroundCode().strip(), request.getDate(),
-                request.getStartTime(), request.getCapacity());
+        var window =
+                new ParkingWindow(
+                        request.getGroundCode().strip(),
+                        request.getDate(),
+                        request.getStartTime(),
+                        request.getCapacity());
         return ParkingWindowResponse.from(parkingWindowRepository.save(window));
     }
 
     public ParkingWindowResponse get(long id) {
-        return parkingWindowRepository.findById(id).map(ParkingWindowResponse::from)
+        return parkingWindowRepository
+                .findById(id)
+                .map(ParkingWindowResponse::from)
                 .orElseThrow(() -> new ApiException(ErrorCode.WINDOW_NOT_FOUND));
     }
 }

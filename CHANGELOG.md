@@ -3,6 +3,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Standardized Java production and test formatting with a pinned Spotless formatter and a Maven validation check.
+- Added EditorConfig and contributor conventions for imports, naming, JPA repositories, transactions, and migrations.
+- Replaced wildcard imports, clarified receipt identifier and financial-year names, and added explicit repository query parameter bindings without changing API behavior.
+
+## [1.5.0] - 2026-12-23
+
+### Added
+
+- Liquibase migration `changelog-1.5.0.sql` seeds per-ground, per-financial-year receipt counters from existing bookings, including cancellations, without changing issued receipt numbers.
+- Tests covering the March–April financial-year boundary in `Asia/Kolkata`, independent counters, concurrent allocations across application instances, rollback, and migration of existing receipts.
+
+### Changed
+
+- Moved receipt database access from `BookingService` into Spring Data JPA `ReceiptSequenceRepository`, using JPQL for counter updates and reads and a native conflict-safe insert for first use.
+- Replaced the global receipt lock and booking-history scan with transactional counters per ground and financial year. Concurrent bookings receive unique sequential numbers, and failed bookings consume no receipt number.
+
+### Deployment
+
+- Stop all old application instances before applying migration 1.5.0 and deploying this version; the old receipt allocator cannot run alongside the new counter allocator.
+
+## [1.4.0] - 2026-12-23
+
+### Added
+
+- The board's auditors need a receipt number on every booking.
+
+
 ## [1.3.0] - 2026-12-23
 
 ### Added

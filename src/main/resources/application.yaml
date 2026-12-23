@@ -15,8 +15,8 @@ spring:
 
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: ${POSTGRES_URL:jdbc:postgresql://localhost:5432/tdb_parking_db}
-    username: ${POSTGRES_USER:tdb_parking_user}
+    url: ${POSTGRES_URL}
+    username: ${POSTGRES_USER}
     password: ${POSTGRES_PASSWORD}
 
   liquibase:
