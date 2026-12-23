@@ -160,6 +160,14 @@ class ConcurrentBookingIntegrationTest {
                         CAPACITY, results.stream().map(BookingAttempt::status).toList())
                 .hasSize(CAPACITY);
         assertThat(rejected).hasSize(CONCURRENT_REQUESTS - CAPACITY);
+        var receipts = succeeded.stream()
+                .map(attempt -> attempt.body().required("payload").required("receiptNumber").asText())
+                .toList();
+        assertThat(receipts).doesNotHaveDuplicates();
+        var sequences = receipts.stream()
+                .mapToLong(receipt -> Long.parseLong(receipt.substring(receipt.lastIndexOf('/') + 1)))
+                .sorted().toArray();
+        assertThat(sequences[sequences.length - 1] - sequences[0]).isEqualTo(CAPACITY - 1);
         assertThat(succeeded).allSatisfy(attempt -> {
             assertThat(attempt.body().required("message").asText()).isEqualTo("SUCCESS");
             assertThat(attempt.body().required("payload").required("numberOfSpaces").asInt()).isOne();

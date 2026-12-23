@@ -179,9 +179,16 @@ March, independently for each ground. Cancelled bookings retain their receipt;
 idempotent retries return the original receipt. Failed transactions consume no number.
 Sequences have at least six digits and continue beyond 999999 without truncation.
 
-Allocation uses a database row lock held through booking commit, so it works across
-application instances. Currently this mutex serializes allocation across all grounds;
-sequences are independent, but this can limit throughput. Booking records must be
-retained for the audit trail. The migration backfills existing bookings in creation
+Allocation lives in `ReceiptSequenceRepository`, using a counter row per ground and
+financial year held through booking commit. Database locking also protects concurrent
+first use across application instances. Different ground/year pairs allocate independently,
+without scanning booking history. Counter changes roll back with failed bookings.
+The repository uses Spring Data JPA: JPQL updates and reads the counter, while a native
+`INSERT ... ON CONFLICT DO NOTHING` safely creates a counter on first use.
+Booking records must be retained for the audit trail. The migration backfills existing bookings in creation
 order (ID breaks ties), including cancellations, interpreting historical timestamps
 as local dates. Verify the historical database timezone before production migration.
+
+Migration 1.5.0 seeds counters from existing issued numbers without renumbering receipts.
+Stop all old application instances before applying this migration and deploying the new
+version: the old global-lock allocator cannot run alongside the counter allocator.

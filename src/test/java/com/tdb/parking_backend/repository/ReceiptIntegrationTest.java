@@ -4,20 +4,80 @@ import com.tdb.parking_backend.dto.CreateBookingRequest;
 import com.tdb.parking_backend.entity.ParkingWindow;
 import com.tdb.parking_backend.service.BookingService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.*;
 import java.util.concurrent.*;
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.ArgumentMatchers.any;
 
 @SpringBootTest
 @ActiveProfiles("test")
 class ReceiptIntegrationTest {
     @Autowired BookingService service;
     @Autowired ParkingWindowRepository windows;
+    @Autowired ReceiptSequenceRepository receipts;
+    @Autowired PlatformTransactionManager transactionManager;
+    @MockitoBean Clock clock;
+
+    @BeforeEach
+    void setClock() {
+        at("2027-03-31T18:29:59Z");
+    }
+
+    private void at(String instant) {
+        Clock fixed = Clock.fixed(Instant.parse(instant), ZoneId.of("Asia/Kolkata"));
+        doAnswer(call -> fixed.withZone(call.getArgument(0))).when(clock).withZone(any());
+        org.mockito.Mockito.lenient().when(clock.instant()).thenReturn(fixed.instant());
+        org.mockito.Mockito.lenient().when(clock.getZone()).thenReturn(fixed.getZone());
+    }
+
+    @Test
+    void aprilFirstStartsNewSequenceAndMarchReceiptsRemainUnchanged() {
+        String ground = UUID.randomUUID().toString().substring(0, 16);
+        long id = window(ground);
+        var march = service.create(request(id, "KL01"));
+        assertThat(march.getReceiptNumber()).isEqualTo(ground + "/2026-27/000001");
+        assertThat(service.create(request(id, "KL02")).getReceiptNumber()).isEqualTo(ground + "/2026-27/000002");
+        at("2027-03-31T18:30:00Z");
+        assertThat(service.create(request(id, "KL03")).getReceiptNumber()).isEqualTo(ground + "/2027-28/000001");
+        assertThat(service.get(march.getId()).getReceiptNumber()).isEqualTo(march.getReceiptNumber());
+    }
+
+    @Test
+    void unrelatedGroundAndYearAllocateWhileAnotherCounterIsLocked() {
+        String ground = UUID.randomUUID().toString().substring(0, 16);
+        var transaction = new TransactionTemplate(transactionManager);
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            transaction.executeWithoutResult(status -> {
+                assertThat(receipts.nextSequence(ground, 2026)).isOne();
+                var result = pool.submit(() -> transaction.execute(ignored -> List.of(
+                        receipts.nextSequence(ground + "B", 2026), receipts.nextSequence(ground, 2027))));
+                try {
+                    assertThat(result.get(5, TimeUnit.SECONDS)).containsExactly(1L, 1L);
+                } catch (Exception ex) {
+                    throw new AssertionError("Unrelated counters must not wait for this transaction", ex);
+                }
+                status.setRollbackOnly();
+            });
+            Long sequence = transaction.execute(status -> receipts.nextSequence(ground, 2026));
+            assertThat(sequence).isEqualTo(1L);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
 
     long window(String ground) {
         return windows.save(new ParkingWindow(ground, LocalDate.of(2030, 12, 25), LocalTime.NOON, 50)).getId();
@@ -55,6 +115,7 @@ class ReceiptIntegrationTest {
         assertThat(first.getReceiptNumber()).endsWith("/000001");
         assertThat(service.create(request, key).getReceiptNumber()).isEqualTo(first.getReceiptNumber());
         assertThat(service.cancel(first.getId()).getReceiptNumber()).isEqualTo(first.getReceiptNumber());
+        assertThatThrownBy(() -> service.create(request(window, "X".repeat(21)))).isInstanceOf(RuntimeException.class);
         assertThat(service.create(request(window, "KL02")).getReceiptNumber()).endsWith("/000002");
     }
 }
