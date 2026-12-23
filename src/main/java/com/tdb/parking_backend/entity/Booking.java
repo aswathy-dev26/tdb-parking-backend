@@ -39,6 +39,12 @@ public class Booking {
     @Column(name = "request_hash", length = 64)
     private String requestHash;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private BookingStatus status = BookingStatus.CONFIRMED;
+
+    private LocalDateTime cancelledAt;
+
     @Generated
     private LocalDateTime createdAt;
 
@@ -58,6 +64,16 @@ public class Booking {
         this.numberOfSpaces = numbers.size();
         this.idempotencyKey = idempotencyKey;
         this.requestHash = requestHash;
+        this.status = BookingStatus.CONFIRMED;
         numbers.forEach(number -> vehicles.add(new BookingVehicle(this, number)));
+    }
+
+    public boolean cancel(LocalDateTime cancelledAt) {
+        if (this.status == BookingStatus.CANCELLED) {
+            return false;
+        }
+        this.status = BookingStatus.CANCELLED;
+        this.cancelledAt = cancelledAt;
+        return true;
     }
 }

@@ -2,22 +2,26 @@ package com.tdb.parking_backend.service;
 
 import com.tdb.parking_backend.dto.CreateBookingRequest;
 import com.tdb.parking_backend.entity.Booking;
+import com.tdb.parking_backend.entity.BookingStatus;
 import com.tdb.parking_backend.entity.ParkingWindow;
 import com.tdb.parking_backend.exception.ApiException;
 import com.tdb.parking_backend.exception.ErrorCode;
 import com.tdb.parking_backend.repository.BookingRepository;
 import com.tdb.parking_backend.repository.ParkingWindowRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -30,11 +34,23 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class BookingServiceTest {
+    private static final LocalDateTime BEFORE_START = LocalDateTime.of(2030, 12, 25, 11, 59, 59);
+    private static final LocalDateTime AT_START = LocalDateTime.of(2030, 12, 25, 12, 0, 0);
+
     @Mock private ParkingWindowRepository parkingWindowRepository;
     @Mock private BookingRepository bookingRepository;
-    @InjectMocks private BookingService bookingService;
+    private BookingService bookingService;
 
     private final ParkingWindow window = new ParkingWindow("NLK", LocalDate.of(2030, 12, 25), LocalTime.NOON, 3);
+
+    @BeforeEach
+    void setUp() {
+        bookingService = new BookingService(parkingWindowRepository, bookingRepository, fixedClock(BEFORE_START));
+    }
+
+    private static Clock fixedClock(LocalDateTime time) {
+        return Clock.fixed(time.toInstant(ZoneOffset.UTC), ZoneOffset.UTC);
+    }
 
     private CreateBookingRequest request(String... vehicles) {
         return new CreateBookingRequest(42L, " Arun Kumar ", "0123456789", List.of(vehicles));
@@ -193,5 +209,78 @@ class BookingServiceTest {
                 .isInstanceOfSatisfying(ApiException.class,
                         ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.INVALID_IDEMPOTENCY_KEY));
         verifyNoInteractions(parkingWindowRepository, bookingRepository);
+    }
+
+    @Test
+    void cancelReleasesSpacesAndMarksBookingCancelled() {
+        window.reserve(3);
+        var booking = new Booking(window, "Arun", "0123456789", Set.of("KL01", "KL02", "KL03"));
+        when(bookingRepository.findWindowIdById(99L)).thenReturn(Optional.of(42L));
+        when(parkingWindowRepository.findForBooking(42L)).thenReturn(Optional.of(window));
+        when(bookingRepository.findForCancellation(99L)).thenReturn(Optional.of(booking));
+
+        var response = bookingService.cancel(99L);
+
+        assertThat(response.getStatus()).isEqualTo(BookingStatus.CANCELLED);
+        assertThat(response.getCancelledAt()).isEqualTo(BEFORE_START);
+        assertThat(window.getRemainingSpaces()).isEqualTo(3);
+    }
+
+    @Test
+    void cancelMissingBookingThrowsNotFound() {
+        when(bookingRepository.findWindowIdById(99L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> bookingService.cancel(99L))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.BOOKING_NOT_FOUND));
+        verifyNoInteractions(parkingWindowRepository);
+    }
+
+    @Test
+    void cancelAlreadyCancelledBookingRejectedWithoutReleasingAgain() {
+        window.reserve(3);
+        var booking = new Booking(window, "Arun", "0123456789", Set.of("KL01", "KL02", "KL03"));
+        booking.cancel(BEFORE_START.minusMinutes(1));
+        when(bookingRepository.findWindowIdById(99L)).thenReturn(Optional.of(42L));
+        when(parkingWindowRepository.findForBooking(42L)).thenReturn(Optional.of(window));
+        when(bookingRepository.findForCancellation(99L)).thenReturn(Optional.of(booking));
+
+        assertThatThrownBy(() -> bookingService.cancel(99L))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.BOOKING_ALREADY_CANCELLED));
+        assertThat(window.getRemainingSpaces()).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0, 1, 60})
+    void cancelAtOrAfterWindowStartIsRejected(long secondsAfterStart) {
+        var startedService = new BookingService(parkingWindowRepository, bookingRepository,
+                fixedClock(AT_START.plusSeconds(secondsAfterStart)));
+        window.reserve(2);
+        var booking = new Booking(window, "Arun", "0123456789", Set.of("KL01", "KL02"));
+        when(bookingRepository.findWindowIdById(99L)).thenReturn(Optional.of(42L));
+        when(parkingWindowRepository.findForBooking(42L)).thenReturn(Optional.of(window));
+        when(bookingRepository.findForCancellation(99L)).thenReturn(Optional.of(booking));
+
+        assertThatThrownBy(() -> startedService.cancel(99L))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.WINDOW_ALREADY_STARTED));
+        assertThat(booking.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+        assertThat(booking.getCancelledAt()).isNull();
+        assertThat(window.getRemainingSpaces()).isOne();
+    }
+
+    @Test
+    void cancelAlreadyCancelledBookingAfterWindowStartReportsAlreadyCancelled() {
+        var startedService = new BookingService(parkingWindowRepository, bookingRepository,
+                fixedClock(AT_START.plusMinutes(5)));
+        var booking = new Booking(window, "Arun", "0123456789", Set.of("KL01"));
+        booking.cancel(BEFORE_START);
+        when(bookingRepository.findWindowIdById(99L)).thenReturn(Optional.of(42L));
+        when(parkingWindowRepository.findForBooking(42L)).thenReturn(Optional.of(window));
+        when(bookingRepository.findForCancellation(99L)).thenReturn(Optional.of(booking));
+
+        assertThatThrownBy(() -> startedService.cancel(99L))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.BOOKING_ALREADY_CANCELLED));
     }
 }

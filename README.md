@@ -163,3 +163,10 @@ with a generic message and no stack trace.
   The booking cascades inserts to its vehicles. A failed insert rolls back
   the capacity update. The database also checks capacity bounds and enforces
   unique vehicle numbers per booking.
+- Cancellation (`POST /api/bookings/{id}/cancel`) marks the booking `CANCELLED`
+  instead of deleting it, sets `cancelledAt`, and returns the booking's spaces
+  to the window (locking window then booking to avoid deadlocks). Cancellation
+  is rejected with `409 WINDOW_ALREADY_STARTED` at or after the window's start
+  time (`date` + `startTime`). Cancelling an already-cancelled booking is
+  rejected with `409 BOOKING_ALREADY_CANCELLED` so duplicate cancellations are
+  explicit to callers and spaces are never restored twice.

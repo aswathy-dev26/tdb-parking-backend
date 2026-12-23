@@ -29,4 +29,9 @@ public class BookingController {
     public ResponseEntity<Response<BookingResponse>> get(@PathVariable @Positive long id) {
         return ResponseEntity.ok(Response.success(service.get(id)));
     }
+
+    @PostMapping("/{id}/cancel")
+    public ResponseEntity<Response<BookingResponse>> cancel(@PathVariable @Positive long id) {
+        return ResponseEntity.ok(Response.success(service.cancel(id)));
+    }
 }
