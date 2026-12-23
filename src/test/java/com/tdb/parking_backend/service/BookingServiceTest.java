@@ -1,0 +1,114 @@
+package com.tdb.parking_backend.service;
+
+import com.tdb.parking_backend.dto.CreateBookingRequest;
+import com.tdb.parking_backend.entity.Booking;
+import com.tdb.parking_backend.entity.ParkingWindow;
+import com.tdb.parking_backend.exception.ApiException;
+import com.tdb.parking_backend.exception.ErrorCode;
+import com.tdb.parking_backend.repository.BookingRepository;
+import com.tdb.parking_backend.repository.ParkingWindowRepository;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalAnswers.returnsFirstArg;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class BookingServiceTest {
+    @Mock private ParkingWindowRepository parkingWindowRepository;
+    @Mock private BookingRepository bookingRepository;
+    @InjectMocks private BookingService bookingService;
+
+    private final ParkingWindow window = new ParkingWindow("NLK", LocalDate.of(2030, 12, 25), LocalTime.NOON, 3);
+
+    private CreateBookingRequest request(String... vehicles) {
+        return new CreateBookingRequest(42L, " Arun Kumar ", "0123456789", List.of(vehicles));
+    }
+
+    @Test
+    void savesNormalizedVehiclesInRequestOrderAndLinksTheirBooking() {
+        when(parkingWindowRepository.findForBooking(42L)).thenReturn(Optional.of(window));
+        when(bookingRepository.save(any(Booking.class))).thenAnswer(returnsFirstArg());
+
+        var result = bookingService.create(request(" kl02 ", "KL01", "kl03"));
+
+        assertThat(result.getVehicleRegistrationNumbers()).containsExactly("KL02", "KL01", "KL03");
+        assertThat(result.getNumberOfSpaces()).isEqualTo(3);
+        assertThat(result.getPilgrimName()).isEqualTo("Arun Kumar");
+        assertThat(result.getPhoneNumber()).isEqualTo("0123456789");
+        assertThat(window.getRemainingSpaces()).isZero();
+        var captor = ArgumentCaptor.forClass(Booking.class);
+        verify(bookingRepository).save(captor.capture());
+        var saved = captor.getValue();
+        assertThat(saved.getParkingWindow()).isSameAs(window);
+        assertThat(saved.getVehicles()).hasSize(3)
+                .allSatisfy(vehicle -> assertThat(vehicle.getBooking()).isSameAs(saved));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"KL01", "kl01", " KL01 ", " kL01 "})
+    void duplicateRejectedBeforeLockOrInsert(String duplicate) {
+        var input = request("KL01", duplicate);
+        assertThatThrownBy(() -> bookingService.create(input))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_VEHICLE));
+        verifyNoInteractions(parkingWindowRepository, bookingRepository);
+    }
+
+    @Test
+    void missingWindowDoesNotCreateBooking() {
+        when(parkingWindowRepository.findForBooking(42L)).thenReturn(Optional.empty());
+        var input = request("KL01");
+        assertThatThrownBy(() -> bookingService.create(input))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.WINDOW_NOT_FOUND));
+        verifyNoInteractions(bookingRepository);
+    }
+
+    @Test
+    void rejectedBookingUsesRemainingSpacesAndDoesNotSave() {
+        window.reserve(2);
+        when(parkingWindowRepository.findForBooking(42L)).thenReturn(Optional.of(window));
+        var input = request("KL01", "KL02");
+        assertThatThrownBy(() -> bookingService.create(input))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.INSUFFICIENT_SPACES));
+        assertThat(window.getRemainingSpaces()).isOne();
+        verifyNoInteractions(bookingRepository);
+    }
+
+    @Test
+    void lookupMapsStoredVehiclesWithoutReservingAgain() {
+        var booking = new Booking(window, "Arun", "0123456789", Set.of("KL01"));
+        when(bookingRepository.findById(99L)).thenReturn(Optional.of(booking));
+
+        var response = bookingService.get(99L);
+
+        assertThat(response.getVehicleRegistrationNumbers()).containsExactly("KL01");
+        assertThat(response.getNumberOfSpaces()).isOne();
+        verifyNoInteractions(parkingWindowRepository);
+    }
+
+    @Test
+    void missingBookingHasDedicatedError() {
+        when(bookingRepository.findById(99L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> bookingService.get(99L))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.BOOKING_NOT_FOUND));
+    }
+}
