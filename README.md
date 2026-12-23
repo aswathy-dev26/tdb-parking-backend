@@ -19,6 +19,7 @@ PostgreSQL database instead, override `SPRING_DATASOURCE_URL`,
 | Entity and service unit tests, without a database | `./mvnw -Dtest=ParkingWindowTest,ParkingWindowServiceTest,BookingServiceTest test` |
 | HTTP endpoints and exception handling | `./mvnw -Dtest=ParkingBackendApplicationTests,GlobalExceptionHandlerTest test` |
 | Database constraints and rollback | `./mvnw -Dtest=BookingPersistenceTest test` |
+| Concurrent booking (single and dual instance) | `./mvnw -Dtest=ConcurrentBookingIntegrationTest test` |
 
 The [unit tests](src/test/java/com/tdb/parking_backend/service) mock the repositories.
 The HTTP tests exercise the actual services and database, including two requests
