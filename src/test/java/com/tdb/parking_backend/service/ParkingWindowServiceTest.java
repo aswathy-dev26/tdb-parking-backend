@@ -1,25 +1,24 @@
 package com.tdb.parking_backend.service;
 
-import com.tdb.parking_backend.dto.CreateWindowRequest;
-import com.tdb.parking_backend.entity.ParkingWindow;
-import com.tdb.parking_backend.exception.ApiException;
-import com.tdb.parking_backend.exception.ErrorCode;
-import com.tdb.parking_backend.repository.ParkingWindowRepository;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-
-import java.time.LocalDate;
-import java.time.LocalTime;
-import java.util.Optional;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
+
+import com.tdb.parking_backend.dto.CreateWindowRequest;
+import com.tdb.parking_backend.entity.ParkingWindow;
+import com.tdb.parking_backend.exception.ApiException;
+import com.tdb.parking_backend.exception.ErrorCode;
+import com.tdb.parking_backend.repository.ParkingWindowRepository;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
 class ParkingWindowServiceTest {
@@ -55,7 +54,8 @@ class ParkingWindowServiceTest {
     void missingWindowHasDedicatedError() {
         when(parkingWindowRepository.findById(42L)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> parkingWindowService.get(42L))
-                .isInstanceOfSatisfying(ApiException.class,
+                .isInstanceOfSatisfying(
+                        ApiException.class,
                         ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.WINDOW_NOT_FOUND));
     }
 }

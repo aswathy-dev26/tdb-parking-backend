@@ -3,6 +3,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Standardized Java production and test formatting with a pinned Spotless formatter and a Maven validation check.
+- Added EditorConfig and contributor conventions for imports, naming, JPA repositories, transactions, and migrations.
+- Replaced wildcard imports, clarified receipt identifier and financial-year names, and added explicit repository query parameter bindings without changing API behavior.
+
 ## [1.5.0] - 2026-12-23
 
 ### Added

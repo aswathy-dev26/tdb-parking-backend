@@ -1,16 +1,21 @@
 package com.tdb.parking_backend.entity;
 
-import jakarta.persistence.*;
-import lombok.AccessLevel;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
-import org.hibernate.annotations.Generated;
-
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.Table;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import org.hibernate.annotations.Generated;
 
 @Entity
 @Table(name = "parking_windows")
@@ -36,8 +41,7 @@ public class ParkingWindow {
     @Column(nullable = false)
     private int remainingSpaces;
 
-    @Generated
-    private LocalDateTime createdAt;
+    @Generated private LocalDateTime createdAt;
 
     @OneToMany(mappedBy = "parkingWindow")
     private List<Booking> bookings = new ArrayList<>();

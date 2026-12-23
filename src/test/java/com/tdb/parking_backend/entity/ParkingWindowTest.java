@@ -1,17 +1,17 @@
 package com.tdb.parking_backend.entity;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-
-import static org.assertj.core.api.Assertions.assertThat;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ParkingWindowTest {
-    private final ParkingWindow window = new ParkingWindow("NLK", LocalDate.of(2030, 12, 25), LocalTime.NOON, 10);
+    private final ParkingWindow window =
+            new ParkingWindow("NLK", LocalDate.of(2030, 12, 25), LocalTime.NOON, 10);
 
     @Test
     void newWindowStartsAtFullCapacity() {

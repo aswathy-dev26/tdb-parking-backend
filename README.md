@@ -2,6 +2,10 @@
 
 Spring Boot backend for pilgrim vehicle parking at the Travancore Devaswom Board.
 
+See [code conventions](CONTRIBUTING.md) for formatting and Spring Boot conventions.
+Run `./mvnw spotless:apply` to format Java sources; `./mvnw verify` checks formatting
+before running the tests.
+
 ## Run the tests
 
 Use JDK 17 and the included Maven wrapper. Run `./mvnw clean verify` from the

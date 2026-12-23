@@ -3,11 +3,10 @@ package com.tdb.parking_backend.dto;
 import com.tdb.parking_backend.entity.Booking;
 import com.tdb.parking_backend.entity.BookingStatus;
 import com.tdb.parking_backend.entity.BookingVehicle;
-import lombok.AllArgsConstructor;
-import lombok.Getter;
-
 import java.time.LocalDateTime;
 import java.util.List;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
 
 @Getter
 @AllArgsConstructor
@@ -24,9 +23,16 @@ public final class BookingResponse {
     private final LocalDateTime createdAt;
 
     public static BookingResponse from(Booking booking) {
-        return new BookingResponse(booking.getId(), booking.getReceiptNumber(), booking.getParkingWindow().getId(),
-                booking.getPilgrimName(), booking.getPhoneNumber(),
+        return new BookingResponse(
+                booking.getId(),
+                booking.getReceiptNumber(),
+                booking.getParkingWindow().getId(),
+                booking.getPilgrimName(),
+                booking.getPhoneNumber(),
                 booking.getVehicles().stream().map(BookingVehicle::getVehicleNumber).toList(),
-                booking.getNumberOfSpaces(), booking.getStatus(), booking.getCancelledAt(), booking.getCreatedAt());
+                booking.getNumberOfSpaces(),
+                booking.getStatus(),
+                booking.getCancelledAt(),
+                booking.getCreatedAt());
     }
 }
