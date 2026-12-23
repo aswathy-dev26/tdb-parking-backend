@@ -2,6 +2,11 @@ server:
   port: 8080
 
 spring:
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+      accept-float-as-int: false
+
   application:
     name: parking-backend
 
@@ -10,8 +15,8 @@ spring:
 
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: ${POSTGRES_URL}
-    username: ${POSTGRES_USER}
+    url: ${POSTGRES_URL:jdbc:postgresql://localhost:5432/tdb_parking_db}
+    username: ${POSTGRES_USER:tdb_parking_user}
     password: ${POSTGRES_PASSWORD}
 
   liquibase:
@@ -20,5 +25,6 @@ spring:
     change-log: classpath:/db/changelog/changelog-master.xml
 
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: validate
